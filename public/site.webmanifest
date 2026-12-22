@@ -1,0 +1,14 @@
+{
+  "name": "Secret Santa Link",
+  "short_name": "Secret Santa",
+  "description": "Make a group, send one link, draw names. Everyone sees only who they're buying for.",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#f7f2e8",
+  "background_color": "#f7f2e8",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

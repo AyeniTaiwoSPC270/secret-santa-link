@@ -1,23 +1,21 @@
-/* Resolution Pact design tokens. Vermilion is the action colour, sun-yellow the highlight, warm neutrals, no violet. */
+/* Secret Santa Link design tokens. Vermilion acts, sun-yellow highlights, pine green is the festive accent, warm neutrals. */
 :root {
   /* ink and grounds (contrast checked: ink/paper 15.8, ink-2/paper 8.9) */
   --ink: #1c1814;
   --ink-2: #4a4238;
   --paper: #f7f2e8;
   --surface: #fffdf8;
-  --inverse: #17130f;
-  --inverse-ink: #f7f2e8;
-  --line: color-mix(in oklab, var(--ink) 14%, transparent);
-  --field-line: color-mix(in oklab, var(--ink) 36%, var(--paper));
 
-  /* the only accent: action, links, focus (white on action 5.2, action on paper 4.8) */
+  /* action, links, focus (white on action 5.2, action on paper 4.8) */
   --action: #c8340f;
   --action-press: #a82a0a;
-  --action-on-dark: #ff7a4d; /* 7.2 on --inverse, used on the share card */
 
   /* second colour: highlights, stamps, wins. Never carries meaning alone. (ink on sun 11.6, ink on sun-press 9.6) */
   --sun: #ffc934;
   --sun-press: #f2b100;
+
+  /* festive accent: the reveal, step numbers, the logo tile. Never carries meaning alone. (surface on pine 6.4) */
+  --pine: #1e6b47;
 
   /* sticker language: chunky outline and a hard offset shadow */
   --border-chunk: 2.5px solid var(--ink);

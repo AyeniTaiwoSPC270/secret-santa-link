@@ -17,6 +17,16 @@ const ratio = (a: string, b: string) => {
   return (x + 0.05) / (y + 0.05);
 };
 
+const all = ['tokens', 'base', 'components'].map((f) => readFileSync(resolve(process.cwd(), `src/styles/${f}.css`), 'utf8')).join('\n');
+
+describe('motion', () => {
+  it('every animation and keyframe sits inside the no-preference block', () => {
+    const outside = all.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, '');
+    expect(outside).not.toMatch(/@keyframes|animation:/);
+    expect(all).toMatch(/@keyframes/);
+  });
+});
+
 describe('colour contrast', () => {
   it.each([
     ['ink', 'paper', 7],
@@ -26,6 +36,11 @@ describe('colour contrast', () => {
     ['ink-2', 'paper', 4.5],
     ['surface', 'action', 4.5],
     ['action', 'paper', 4.5],
+    ['action', 'surface', 4.5],
+    ['ink-2', 'surface', 4.5],
+    ['surface', 'action-press', 4.5],
+    ['surface', 'pine', 4.5],
+    ['sun', 'pine', 3],
   ])('%s on %s is at least %d:1', (fg, bg, min) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(min);
   });
