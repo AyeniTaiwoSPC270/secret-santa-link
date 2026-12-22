@@ -61,9 +61,14 @@ test('create, two friends join, draw, everyone gets a different person', async (
   await join(cy, link, 'Cy');
 
   await ada.getByRole('button', { name: 'Check for new people' }).click();
+  await expect(ada.getByText('Ada (organizer)')).toBeVisible();
   await ada.getByRole('button', { name: 'Draw names' }).click();
   await expect(ada.getByRole('dialog')).toContainText('cannot be undone');
   await expect(ada.getByRole('button', { name: 'Not yet' })).toBeFocused();
+  await ada.keyboard.press('Escape');
+  await expect(ada.getByRole('dialog')).toHaveCount(0);
+  await expect(ada.getByRole('button', { name: 'Draw names' })).toBeFocused();
+  await ada.keyboard.press('Enter');
   await ada.screenshot({ path: 'test-results/screens/08-confirm.png' });
   const seen: string[] = [];
   ada.on('response', async (r) => { if (r.url().includes('/rpc/')) seen.push(r.url() + (await r.text().catch(() => ''))); });

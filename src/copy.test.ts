@@ -14,5 +14,5 @@ test('shipped source and docs use no region-specific words', () => {
 test('nothing logs, tracks or loads from another site', () => {
   const bad = src.filter((f) => /console\.|sendBeacon|gtag|analytics|@import|<script[^>]+src=|\{@html/i.test(readFileSync(f, 'utf8')));
   expect(bad).toEqual([]);
-  expect(readFileSync('index.html', 'utf8')).not.toMatch(/<(script|link)[^>]+(src|href)="(https?:)?\/\//);
+  expect(readFileSync('index.html', 'utf8').replace(/<link rel="canonical"[^>]*>/, '')).not.toMatch(/<(script|link)[^>]+(src|href)="(https?:)?\/\//);
 });

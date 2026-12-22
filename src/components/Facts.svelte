@@ -10,7 +10,7 @@
     {#if count}<div class="tile"><dt>In the group</dt><dd>{count} {count === 1 ? 'person' : 'people'}</dd></div>{/if}
     {#if amount && currency}<div class="tile"><dt>Budget</dt><dd>{formatBudget(amount, currency)}</dd></div>{/if}
     {#if date}
-      <div class="tile"><dt>Gift date</dt><dd>{formatDate(date)}{#if days >= 0}<small>{days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}</small>{/if}</dd></div>
+      <div class="tile tile--date"><dt>Gift date</dt><dd>{formatDate(date)}{#if days >= 0}<small>{days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}</small>{/if}</dd></div>
     {/if}
   </dl>
 {/if}

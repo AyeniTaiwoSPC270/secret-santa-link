@@ -91,7 +91,7 @@
     <ul class="people people--rows">
       {#each group.members as m (m.id)}
         <li>
-          <span>{m.name}{#if m.is_organizer} (organizer){/if}</span>
+          <span>{m.name}{m.is_organizer ? ' (organizer)' : ''}</span>
           {#if !m.is_organizer && !group.drawn}<button class="btn btn--small" type="button" aria-label="Remove {m.name}" disabled={busy} onclick={() => (asking = m)}>Remove</button>{/if}
         </li>
       {/each}
