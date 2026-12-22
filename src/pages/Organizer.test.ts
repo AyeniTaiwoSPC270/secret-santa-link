@@ -1,5 +1,5 @@
 import { test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 vi.mock('../lib/api', () => ({ getGroupOwner: vi.fn(), removeMember: vi.fn(), draw: vi.fn() }));
 import * as api from '../lib/api';
@@ -22,7 +22,7 @@ test('with two people the draw is off and says why', async () => {
 test('drawing asks first, and cancel does nothing', async () => {
   const user = userEvent.setup(); show();
   await user.click(await screen.findByRole('button', { name: 'Draw names' }));
-  const d = screen.getByRole('dialog');
+  const d = await screen.findByRole('dialog');
   expect(d).toHaveTextContent('This cannot be undone');
   await user.click(within(d).getByRole('button', { name: 'Not yet' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -31,21 +31,45 @@ test('drawing asks first, and cancel does nothing', async () => {
 test('after confirming, the page says it is done and shows no matches', async () => {
   const user = userEvent.setup(); show();
   await user.click(await screen.findByRole('button', { name: 'Draw names' }));
+  const now = await screen.findByRole('button', { name: 'Draw now' });
   mock.getGroupOwner.mockResolvedValue({ ...g, drawn: true });
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Draw now' }));
-  expect(mock.draw).toHaveBeenCalledWith('abc234', 'orgtoken');
+  await user.click(now);
+  expect(mock.draw).toHaveBeenCalledWith('abc234', 'orgtoken', 3);
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Names are drawn' })).toHaveFocus());
   expect(await screen.findByRole('heading', { name: 'Names are drawn' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'See who you got' })).toHaveAttribute('href', '#/g/abc234');
   expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Draw names' })).toBeNull();
   expect(screen.getByText(/start a new group/i)).toBeInTheDocument();
 });
+test('the dialog counts who is in now, not when the page loaded', async () => {
+  const user = userEvent.setup(); show();
+  const b = await screen.findByRole('button', { name: 'Draw names' });
+  mock.getGroupOwner.mockResolvedValue({ ...g, members: people('Ada', 'Bo', 'Cy', 'Late') });
+  await user.click(b);
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Draw names for 4 people?');
+  await user.click(screen.getByRole('button', { name: 'Draw now' }));
+  expect(mock.draw).toHaveBeenCalledWith('abc234', 'orgtoken', 4);
+});
+test('three people are warned that they can work it out', async () => {
+  const user = userEvent.setup(); show();
+  await user.click(await screen.findByRole('button', { name: 'Draw names' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent(/With only 3 people/);
+});
+test('a connection error goes away once a refresh works', async () => {
+  const user = userEvent.setup(); show();
+  const again = await screen.findByRole('button', { name: 'Check for new people' });
+  mock.getGroupOwner.mockRejectedValueOnce(new Error("Couldn't connect."));
+  await user.click(again); expect(await screen.findByText("Couldn't connect.")).toBeInTheDocument();
+  await user.click(again); await waitFor(() => expect(screen.queryByText("Couldn't connect.")).toBeNull());
+});
 test('a failed draw shows the reason and reloads the list', async () => {
   const user = userEvent.setup(); show();
   await user.click(await screen.findByRole('button', { name: 'Draw names' }));
   mock.draw.mockRejectedValue(new Error('Names have already been drawn.'));
+  const now = await screen.findByRole('button', { name: 'Draw now' });
   mock.getGroupOwner.mockResolvedValue({ ...g, drawn: true });
-  await user.click(screen.getByRole('button', { name: 'Draw now' }));
+  await user.click(now);
   expect(await screen.findByText('Names have already been drawn.')).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: 'Names are drawn' })).toBeInTheDocument();
 });

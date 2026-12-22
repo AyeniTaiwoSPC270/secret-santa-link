@@ -8,13 +8,15 @@ const no = (error: string) => ({ ok: false, error }) as const;
 
 const SPACES = /[\s\u0001-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
 const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+// a null or half an emoji breaks the request itself, and the database logs what it could not read
+const BROKEN = /\u0000|\p{Cs}/gu;
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
 const TLDS = 'com|net|org|io|co|ng|ly|me|app|xyz|link|info|biz|dev|gl|be|tv|to|ai|uk|us|ca|de|fr|so|shop|store|site|online|gg';
 // scheme, www., or a bare domain with a known ending
 const LINK = new RegExp(`(https?://|www\\.|[\\p{L}\\p{N}-]\\.(?:${TLDS})(?![\\p{L}\\p{N}]))`, 'iu');
 
 /** What a reader sees: compatibility forms unified, invisible characters gone, spaces collapsed. */
-const visible = (s: string) => s.normalize('NFKC').replace(INVISIBLE, '').replace(SPACES, ' ').trim();
+const visible = (s: string) => s.replace(BROKEN, '').normalize('NFKC').replace(INVISIBLE, '').normalize('NFKC').replace(SPACES, ' ').trim();
 
 /** Two names with the same key are the same person to the database. */
 export const nameKey = (s: string): string => visible(s).toLowerCase();
@@ -23,7 +25,7 @@ export const codeKey = (s: string): string => s.replace(/[^A-Za-z0-9]/g, '').toU
 export const countChars = (s: string): number => [...s].length;
 
 function clean(raw: string, max: number, label: string): Result {
-  const value = raw.normalize('NFC').replace(DIRECTION, '').replace(SPACES, ' ').trim();
+  const value = raw.replace(BROKEN, '').normalize('NFC').replace(DIRECTION, '').replace(SPACES, ' ').trim();
   const seen = visible(value);
   if (!seen) return no(`Write your ${label}.`);
   if (countChars(value) > max) return no(`Keep your ${label} to ${max} characters.`);

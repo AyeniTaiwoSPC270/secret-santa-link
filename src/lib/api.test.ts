@@ -1,6 +1,7 @@
 import { test, expect, vi, beforeEach } from 'vitest';
 import * as api from './api';
 
+const P = { token: 'a'.repeat(64), code: 'ABCD2345' };
 const rpc = vi.fn();
 beforeEach(() => { rpc.mockReset(); api.setClient({ rpc }); });
 const reply = (data: unknown) => rpc.mockResolvedValue({ data, error: null });
@@ -17,8 +18,16 @@ test('no currency is sent without an amount', async () => {
   expect(rpc.mock.calls[0][1]).toMatchObject({ p_budget_amount: null, p_budget_currency: null });
 });
 test('bad input never reaches the network', async () => {
-  await expect(api.joinGroup('s', '', '')).rejects.toThrow('Write your name.');
+  await expect(api.joinGroup('s', '', '', P)).rejects.toThrow('Write your name.');
   expect(rpc).not.toHaveBeenCalled();
+});
+test('joining sends the secrets this device made', async () => {
+  reply(null); await api.joinGroup('s', ' Bo ', '', P);
+  expect(rpc).toHaveBeenCalledWith('join_group', { p_slug: 's', p_name: 'Bo', p_wishlist: null, p_member_token: P.token, p_recovery_code: P.code });
+});
+test('drawing says how many people the organizer saw', async () => {
+  reply(null); await api.draw('s', 't', 7);
+  expect(rpc).toHaveBeenCalledWith('draw', { p_slug: 's', p_org_token: 't', p_expected: 7 });
 });
 test('a missing group is null, for every way of asking', async () => {
   reply(null); expect(await api.getGroup('s')).toBeNull();
@@ -28,21 +37,21 @@ test('a missing group is null, for every way of asking', async () => {
 });
 test('safe messages pass through', async () => {
   for (const m of ['Someone with that name is already in. Add an initial, or use your recovery code if that\'s you.', 'This group is full. 50 people is the limit.', 'Too many people joining at once. Try again in a minute.', 'Names have already been drawn, so this group is closed.']) {
-    refuse(m); await expect(api.joinGroup('s', 'Bo', '')).rejects.toThrow(m);
+    refuse(m); await expect(api.joinGroup('s', 'Bo', '', P)).rejects.toThrow(m);
   }
-  refuse('You need at least 3 people to draw.'); await expect(api.draw('s', 't')).rejects.toThrow('You need at least 3 people to draw.');
+  refuse('You need at least 3 people to draw.'); await expect(api.draw('s', 't', 3)).rejects.toThrow('You need at least 3 people to draw.');
 });
 test('anything else becomes a plain message', async () => {
   for (const m of ['duplicate key value violates unique constraint "members_name"', 'permission denied for table assignments', 'You need to see this: relation "x"', '']) {
-    refuse(m); await expect(api.draw('s', 't')).rejects.toThrow(/^Something went wrong\. Try again\.$/);
+    refuse(m); await expect(api.draw('s', 't', 3)).rejects.toThrow(/^Something went wrong\. Try again\.$/);
   }
   rpc.mockRejectedValue(new TypeError('Failed to fetch'));
-  await expect(api.draw('s', 't')).rejects.toThrow("Couldn't connect. Check your internet and try again.");
+  await expect(api.draw('s', 't', 3)).rejects.toThrow("Couldn't connect. Check your internet and try again.");
 });
 test('every message the database can raise is on the safe list', async () => {
   const { readFileSync } = await import('node:fs');
   const sql = readFileSync('supabase/migrations/0001_init.sql', 'utf8');
-  const all = [...sql.matchAll(/(?:raise exception|'error',) '((?:[^']|'')+)'/g)].map((m) => m[1].replace(/''/g, "'")).filter((m) => m !== 'not found' && !m.startsWith('alphabet'));
+  const all = [...sql.matchAll(/(?:raise exception|'error',) '((?:[^']|'')+)'/g)].map((m) => m[1].replace(/''/g, "'")).filter((m) => m !== 'not found' && !/^(alphabet|bad secret)/.test(m));
   expect(all.length).toBeGreaterThan(14);
   for (const m of all) expect([m, api.isSafe(m.replace('%', 'name').replace('%', '30'))]).toEqual([m, true]);
 });
@@ -62,8 +71,8 @@ test('the web client posts to the function with the public key, and secrets stay
   expect(url).toBe('https://x.test/rest/v1/rpc/reveal');
   expect(init).toMatchObject({ method: 'POST', headers: { apikey: 'pub', 'content-type': 'application/json' }, body: '{"p_slug":"slug","p_member_token":"secret"}' });
   fetch.mockResolvedValue(new Response(null, { status: 204 })); // functions that return nothing
-  await expect(api.draw('s', 't')).resolves.toBeUndefined();
+  await expect(api.draw('s', 't', 3)).resolves.toBeUndefined();
   fetch.mockResolvedValue(new Response('<html>bad gateway', { status: 502 }));
-  await expect(api.draw('s', 't')).rejects.toThrow('Something went wrong. Try again.');
+  await expect(api.draw('s', 't', 3)).rejects.toThrow('Something went wrong. Try again.');
   vi.unstubAllGlobals();
 });

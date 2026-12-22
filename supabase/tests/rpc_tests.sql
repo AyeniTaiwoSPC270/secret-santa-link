@@ -8,7 +8,7 @@ begin
   g := create_group('Test group', 'Member 1', 'Hint 1', 25, 'USD', null);
   slug := g->>'slug'; org := g->>'organizer_token'; toks := array[g->>'member_token'];
   for i in 2..n loop
-    toks := toks || (join_group(slug, 'Member ' || i, 'Hint ' || i)->>'member_token');
+    toks := toks || (test.j(slug, 'Member ' || i, 'Hint ' || i)->>'member_token');
     update members set joined_at = now() - interval '10 minutes';
   end loop;
   update groups set created_at = now() - interval '10 minutes';
@@ -67,7 +67,7 @@ do $$ declare s record; j json; o json; begin
   assert json_array_length(o->'members') = 4 and (o->'members'->0->>'is_organizer')::boolean and not (o->'members'->1->>'is_organizer')::boolean, 'owner view';
   assert o::text not like '%Hint%', 'wishlist leaked by get_group_owner';
   assert get_group('nope234567') is null, 'unknown slug is null';
-  perform draw(s.slug, s.org);
+  perform test.d(s.slug, s.org);
   assert (get_group(s.slug)->>'drawn')::boolean, 'drawn flag public';
   assert get_group(s.slug)::text not like '%Hint%' and get_group_owner(s.slug, s.org)::text not like '%Hint%', 'wishlist leaked after the draw';
   assert (select array_agg(k order by k) from json_object_keys(get_group_owner(s.slug, s.org)) k) = array['budget_amount','budget_currency','drawn','gift_date','members','name'], 'owner keys after draw';
@@ -79,8 +79,8 @@ do $$ declare s record; other record; mid uuid; q text; begin
   select * into s from pg_temp.grp(3); select * into other from pg_temp.grp(3);
   select id into mid from members where name = 'Member 2' and group_id = (select id from groups where slug = s.slug);
   foreach q in array array[
-    format('select draw(%L, %L)', s.slug, 'wrong'), format('select draw(%L, null)', s.slug), format('select draw(%L, %L)', s.slug, ''),
-    format('select draw(%L, %L)', s.slug, s.toks[1]), format('select draw(%L, %L)', s.slug, other.org), format('select draw(%L, %L)', 'nope234567', s.org),
+    format('select test.d(%L, %L)', s.slug, 'wrong'), format('select test.d(%L, null)', s.slug), format('select test.d(%L, %L)', s.slug, ''),
+    format('select test.d(%L, %L)', s.slug, s.toks[1]), format('select test.d(%L, %L)', s.slug, other.org), format('select test.d(%L, %L)', 'nope234567', s.org),
     format('select get_group_owner(%L, %L)', s.slug, 'wrong'), format('select get_group_owner(%L, %L)', s.slug, s.toks[1]),
     format('select remove_member(%L, %L, %L)', s.slug, s.toks[1], mid), format('select remove_member(%L, %L, %L)', other.slug, other.org, mid),
     format('select reveal(%L, %L)', s.slug, 'wrong'), format('select reveal(%L, null)', s.slug), format('select reveal(%L, %L)', s.slug, ''),
@@ -96,7 +96,7 @@ do $$ declare s record; n int; gid uuid; cur uuid; start_id uuid; steps int; i i
   foreach n in array array[3, 4, 7, 50] loop
     select * into s from pg_temp.grp(n);
     select id into gid from groups where slug = s.slug;
-    perform draw(s.slug, s.org);
+    perform test.d(s.slug, s.org);
     assert (select count(*) from assignments where group_id = gid) = n, 'everyone gives once';
     assert (select count(distinct receiver_id) from assignments where group_id = gid) = n, 'everyone receives once';
     assert not exists (select 1 from assignments where group_id = gid and giver_id = receiver_id), 'nobody draws themselves';
@@ -119,7 +119,7 @@ end $$;
 -- the ring varies: 3 people have 2 possible rings, and 60 draws should show both, close to evenly
 do $$ declare s record; hits int := 0; i int; begin
   for i in 1..60 loop
-    select * into s from pg_temp.grp(3); perform draw(s.slug, s.org);
+    select * into s from pg_temp.grp(3); perform test.d(s.slug, s.org);
     if reveal(s.slug, s.toks[1])->'giftee'->>'name' = 'Member 2' then hits := hits + 1; end if;
   end loop;
   assert hits between 10 and 50, 'draw looks biased: ' || hits || ' of 60';
@@ -128,11 +128,11 @@ end $$;
 -- ---------- before and after the draw ----------
 do $$ declare s record; mid uuid; org_id uuid; r json; begin
   select * into s from pg_temp.grp(2);
-  assert pg_temp.err(format('select draw(%L, %L)', s.slug, s.org)) = 'You need at least 3 people to draw.', 'two is too few';
+  assert pg_temp.err(format('select test.d(%L, %L)', s.slug, s.org)) = 'You need at least 3 people to draw.', 'two is too few';
   r := reveal(s.slug, s.toks[2]);
   assert r->>'me' = 'Member 2' and not (r->>'drawn')::boolean and r->'giftee' is null, 'before the draw a member only sees that they are in: ' || r::text;
-  s.toks := s.toks || (join_group(s.slug, 'Member 3', null)->>'member_token');
-  s.toks := s.toks || (join_group(s.slug, 'Member 4', '   ')->>'member_token');
+  s.toks := s.toks || (test.j(s.slug, 'Member 3', null)->>'member_token');
+  s.toks := s.toks || (test.j(s.slug, 'Member 4', '   ')->>'member_token');
   -- remove one, who then loses access; the organizer cannot be removed
   select id into mid from members where name = 'Member 4' and group_id = (select id from groups where slug = s.slug);
   select id into org_id from members where is_organizer and group_id = (select id from groups where slug = s.slug);
@@ -140,9 +140,9 @@ do $$ declare s record; mid uuid; org_id uuid; r json; begin
   perform remove_member(s.slug, s.org, mid);
   assert pg_temp.err(format('select reveal(%L, %L)', s.slug, s.toks[4])) = 'not found', 'removed member has no access';
   assert json_array_length(get_group(s.slug)->'members') = 3, 'removed from the list';
-  perform draw(s.slug, s.org);
-  assert pg_temp.err(format('select draw(%L, %L)', s.slug, s.org)) = 'Names have already been drawn.', 'one draw only';
-  assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, 'Late')) = 'Names have already been drawn, so this group is closed.', 'joining closes';
+  perform test.d(s.slug, s.org);
+  assert pg_temp.err(format('select test.d(%L, %L)', s.slug, s.org)) = 'Names have already been drawn.', 'one draw only';
+  assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, 'Late')) = 'Names have already been drawn, so this group is closed.', 'joining closes';
   select id into mid from members where name = 'Member 2' and group_id = (select id from groups where slug = s.slug);
   assert pg_temp.err(format('select remove_member(%L, %L, %L)', s.slug, s.org, mid)) = 'Names have already been drawn.', 'membership is frozen';
 end $$;
@@ -150,13 +150,48 @@ end $$;
 -- ---------- names are unique after normalisation ----------
 do $$ declare s record; n text; taken constant text := 'Someone with that name is already in. Add an initial, or use your recovery code if that''s you.'; begin
   select * into s from pg_temp.grp(1);
-  perform join_group(s.slug, 'José Ruiz', null);
-  foreach n in array array['José Ruiz', 'josé ruiz', '  JOSÉ   ruiz ', E'Jose\u0301 Ruiz', E'Jo\u200Bsé Ruiz', E'José\u00A0Ruiz', 'Ｊｏｓé Ruiz', E'\u202EJosé Ruiz', E'José\u00AD Ruiz'] loop
-    assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, n)) = taken, 'duplicate accepted: ' || n;
+  perform test.j(s.slug, 'José Ruiz', null);
+  foreach n in array array['José Ruiz', 'josé ruiz', '  JOSÉ   ruiz ', E'Jose\u0301 Ruiz', E'Jo\u200Bsé Ruiz', E'José\u00A0Ruiz', 'Ｊｏｓé Ruiz', E'\u202EJosé Ruiz', E'José\u00AD Ruiz', E'Jose\u034F\u0301 Ruiz', E'José Ruiz\U000E0061', E'José\uFFF9 Ruiz'] loop
+    assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, n)) = taken, 'duplicate accepted: ' || n;
   end loop;
-  perform join_group(s.slug, 'José R', null);
-  assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, E'\u200B\u2060')) = 'Write your name.', 'invisible name';
-  assert pg_temp.err(format('select join_group(%L, null, null)', s.slug)) = 'Write your name.', 'null name';
+  perform test.j(s.slug, 'José R', null);
+  assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, E'\u200B\u2060\U000E0061')) = 'Write your name.', 'invisible name';
+  assert pg_temp.err(format('select test.j(%L, null, null)', s.slug)) = 'Write your name.', 'null name';
+end $$;
+
+-- ---------- a join that is sent twice is one person ----------
+do $$ declare s record; t text := repeat('ab', 32); gid uuid; begin
+  select * into s from pg_temp.grp(2); select id into gid from groups where slug = s.slug;
+  perform join_group(s.slug, 'Bo', 'Tea', t, 'ABCD2345');
+  perform join_group(s.slug, 'Bo', 'Tea', t, 'ABCD2345');
+  assert (select count(*) from members where group_id = gid) = 3, 'same person, same name';
+  perform join_group(s.slug, 'Bo B', 'Coffee', t, 'ABCD2345');
+  assert (select array_agg(name order by seq) from members where group_id = gid) = array['Member 1', 'Member 2', 'Bo B'], 'a corrected name replaces the first try';
+  assert pg_temp.err(format('select join_group(%L, %L, null, %L, %L)', s.slug, 'Member 2', t, 'ABCD2345')) like 'Someone with that name%', 'taken names still refused';
+  assert (select count(*) from members where group_id = gid) = 3, 'a refused retry keeps the first try';
+  assert recover(s.slug, 'Bo B', 'abcd 2345')->>'member_token' is not null, 'the code works';
+  assert pg_temp.err(format('select join_group(%L, %L, null, %L, %L)', s.slug, 'Org 2', s.toks[1], 'ABCD2345')) = 'not found', 'the organizer''s place cannot be replaced';
+  perform test.d(s.slug, s.org);
+  assert pg_temp.err(format('select join_group(%L, %L, null, %L, %L)', s.slug, 'Bo C', t, 'ABCD2345')) like 'Names have already been drawn%', 'frozen after the draw';
+  assert reveal(s.slug, t)->>'me' = 'Bo B', 'and the place is kept';
+end $$;
+do $$ declare s record; bad text; begin
+  select * into s from pg_temp.grp(1);
+  foreach bad in array array['', 'short', repeat('g', 64), repeat('a', 65)] loop
+    assert pg_temp.err(format('select join_group(%L, %L, null, %L, %L)', s.slug, 'Bo', bad, 'ABCD2345')) = 'bad secret', 'weak token ' || bad;
+  end loop;
+  assert pg_temp.err(format('select join_group(%L, %L, null, null, %L)', s.slug, 'Bo', 'ABCD2345')) = 'bad secret', 'null token';
+  assert pg_temp.err(format('select join_group(%L, %L, null, %L, %L)', s.slug, 'Bo', repeat('a', 64), 'AAAA')) = 'bad secret', 'short code';
+  assert pg_temp.err(format('select join_group(%L, %L, null, %L, null)', s.slug, 'Bo', repeat('a', 64))) = 'bad secret', 'null code';
+end $$;
+
+-- ---------- the draw is for the list the organizer saw ----------
+do $$ declare s record; e text; begin
+  select * into s from pg_temp.grp(4);
+  foreach e in array array['3', '5', 'null'] loop
+    assert pg_temp.err(format('select draw(%L, %L, %s)', s.slug, s.org, e)) = 'The group changed while you were looking. Check the list, then draw again.', 'expected ' || e;
+  end loop;
+  perform draw(s.slug, s.org, 4);
 end $$;
 
 -- ---------- limits ----------
@@ -166,8 +201,8 @@ do $$ declare s record; i int; e text; begin
   assert pg_temp.err(format('select create_group(%L, %L, null, null, null, null)', repeat('a', 60), repeat('🎁', 30))) is null, '60 and 30 emoji ok';
   assert pg_temp.err(format('select create_group(%L, %L, null, null, null, null)', 'x', repeat('🎁', 31))) = 'Keep your name to 30 characters.', 'name 31';
   assert pg_temp.err(format('select create_group(%L, %L, null, null, null, null)', ' ', 'Ada')) = 'Write your group name.', 'blank group name';
-  assert pg_temp.err(format('select join_group(%L, %L, %L)', s.slug, 'Bo', repeat('w', 141))) = 'Keep your wishlist to 140 characters.', 'wishlist 141';
-  assert pg_temp.err(format('select join_group(%L, %L, %L)', s.slug, 'Bo', repeat('w', 140))) is null, 'wishlist 140';
+  assert pg_temp.err(format('select test.j(%L, %L, %L)', s.slug, 'Bo', repeat('w', 141))) = 'Keep your wishlist to 140 characters.', 'wishlist 141';
+  assert pg_temp.err(format('select test.j(%L, %L, %L)', s.slug, 'Bo', repeat('w', 140))) is null, 'wishlist 140';
   foreach e in array array['0', '-1', '100001'] loop
     assert pg_temp.err(format('select create_group(%L, %L, null, %s, %L, null)', 'g', 'a', e, 'USD')) = 'Choose a budget from 1 to 100000.', 'budget ' || e;
   end loop;
@@ -185,23 +220,23 @@ end $$;
 -- ---------- no links anywhere ----------
 do $$ declare s record; l text; begin
   select * into s from pg_temp.grp(1);
-  foreach l in array array['see https://x.y', 'www.shop', 'go to shop.com now', 'bit.ly/abc', 'SHOP.COM', E'shop\u200B.com', E'sh\u00ADop.com', 'ｓｈｏｐ．ｃｏｍ', 'x.xyz'] loop
-    assert pg_temp.err(format('select join_group(%L, %L, %L)', s.slug, 'Bo', l)) = 'Write your wishlist without a link.', 'link in wishlist: ' || l;
-    assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, l)) = 'Write your name without a link.', 'link in name: ' || l;
+  foreach l in array array['see https://x.y', 'www.shop', 'go to shop.com now', 'bit.ly/abc', 'SHOP.COM', E'shop\u200B.com', E'sh\u00ADop.com', 'ｓｈｏｐ．ｃｏｍ', 'x.xyz', E'shop\U000E0061.com'] loop
+    assert pg_temp.err(format('select test.j(%L, %L, %L)', s.slug, 'Bo', l)) = 'Write your wishlist without a link.', 'link in wishlist: ' || l;
+    assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, l)) = 'Write your name without a link.', 'link in name: ' || l;
     assert pg_temp.err(format('select create_group(%L, %L, null, null, null, null)', l, 'Ada')) = 'Write your group name without a link.', 'link in group name: ' || l;
   end loop;
-  assert pg_temp.err(format('select join_group(%L, %L, %L)', s.slug, 'Bo', 'Socks, size 9.5. No candles.')) is null, 'ordinary text is fine';
+  assert pg_temp.err(format('select test.j(%L, %L, %L)', s.slug, 'Bo', 'Socks, size 9.5. No candles.')) is null, 'ordinary text is fine';
 end $$;
 
 -- ---------- rate limits and the member cap ----------
 do $$ declare s record; i int; begin
   select * into s from pg_temp.grp(1); update members set joined_at = now() - interval '10 minutes';
-  for i in 1..10 loop perform join_group(s.slug, 'Quick ' || i, null); end loop;
-  assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, 'Quick 11')) = 'Too many people joining at once. Try again in a minute.', '11th join in a minute';
+  for i in 1..10 loop perform test.j(s.slug, 'Quick ' || i, null); end loop;
+  assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, 'Quick 11')) = 'Too many people joining at once. Try again in a minute.', '11th join in a minute';
   update members set joined_at = now() - interval '61 seconds';
-  assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, 'Quick 11')) is null, 'a minute later';
+  assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, 'Quick 11')) is null, 'a minute later';
   select * into s from pg_temp.grp(50);
-  assert pg_temp.err(format('select join_group(%L, %L, null)', s.slug, 'Number 51')) = 'This group is full. 50 people is the limit.', 'member 51';
+  assert pg_temp.err(format('select test.j(%L, %L, null)', s.slug, 'Number 51')) = 'This group is full. 50 people is the limit.', 'member 51';
 end $$;
 begin;
 do $$ declare i int; e text; begin
@@ -215,7 +250,7 @@ rollback;
 do $$ declare g json; r json; j json; i int; wrong constant text := 'That name and code don''t match.'; begin
   update groups set created_at = now() - interval '10 minutes';
   g := create_group('Recover', 'Ada', null, null, null, null);
-  j := join_group(g->>'slug', 'Bo Lee', null);
+  j := test.j(g->>'slug', 'Bo Lee', null);
   r := recover(g->>'slug', ' bo  LEE ', lower(left(j->>'recovery_code', 4)) || ' - ' || right(j->>'recovery_code', 4));
   assert r->>'member_token' ~ '^[0-9a-f]{64}$' and r->>'member_token' <> j->>'member_token', 'a fresh token: ' || r::text;
   assert reveal(g->>'slug', r->>'member_token')->>'me' = 'Bo Lee', 'the new token works';
@@ -246,7 +281,7 @@ end $$;
 -- recovery works after the draw and returns the same giftee
 do $$ declare s record; r json; j json; a text; begin
   select * into s from pg_temp.grp(3);
-  j := join_group(s.slug, 'Dee', null); perform draw(s.slug, s.org);
+  j := test.j(s.slug, 'Dee', null); perform test.d(s.slug, s.org);
   a := reveal(s.slug, j->>'member_token')->'giftee'->>'name';
   r := recover(s.slug, 'Dee', j->>'recovery_code');
   assert reveal(s.slug, r->>'member_token')->'giftee'->>'name' = a, 'same giftee after recovery';
@@ -256,7 +291,7 @@ end $$;
 -- ---------- expiry ----------
 do $$ declare a record; b json; gid uuid; bid uuid; begin
   update groups set created_at = now() - interval '10 minutes';
-  select * into a from pg_temp.grp(3); perform draw(a.slug, a.org);
+  select * into a from pg_temp.grp(3); perform test.d(a.slug, a.org);
   b := create_group('Dated', 'Ada', null, null, null, (now() at time zone 'UTC')::date + 10);
   select id into gid from groups where slug = a.slug; select id into bid from groups where slug = b->>'slug';
   perform set_config('app.now', (now() + interval '39 days')::text, true); perform purge_expired();
@@ -266,7 +301,7 @@ do $$ declare a record; b json; gid uuid; bid uuid; begin
   assert get_group(b->>'slug') is null, 'expired group reads as gone';
   assert pg_temp.err(format('select reveal(%L, %L)', b->>'slug', b->>'member_token')) = 'not found', 'expired reveal';
   assert pg_temp.err(format('select get_group_owner(%L, %L)', b->>'slug', b->>'organizer_token')) = 'not found', 'expired owner';
-  assert pg_temp.err(format('select join_group(%L, %L, null)', b->>'slug', 'Bo')) = 'not found', 'expired join';
+  assert pg_temp.err(format('select test.j(%L, %L, null)', b->>'slug', 'Bo')) = 'not found', 'expired join';
   perform create_group('Trigger', 'Ada', null, null, null, null);
   assert not exists (select 1 from groups where id = bid), 'creating a group purges expired ones (30 days after the gift date)';
   assert not exists (select 1 from members where group_id = bid), 'members go with it';

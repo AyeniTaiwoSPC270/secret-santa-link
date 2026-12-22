@@ -157,3 +157,24 @@ test('works for the visit when storage is blocked, and says so', async ({ browse
   await create(p, 'Blocked', 'Ada', false);
   await expect(p.getByText(/won't remember you/)).toBeVisible();
 });
+
+test('a join whose answer is lost on the way back is still one person', async ({ browser }) => {
+  const ada = await phone(browser);
+  const g = await create(ada, 'Patchy signal', 'Ada', false);
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const bo = await c.newPage(); // not strict: the dropped connection logs an error
+  await bo.goto(g.join);
+  await bo.getByLabel('Your name').first().fill('Bo');
+  // the server hears the join; then the signal goes, so nothing gets back
+  await bo.route('**/rpc/join_group', async (r) => { await r.fetch(); await r.abort(); });
+  await bo.route('**/rpc/{get_group,reveal}', (r) => r.abort());
+  await bo.getByRole('button', { name: 'Join the group' }).click();
+  await expect(bo.getByText(/Couldn't connect/).first()).toBeVisible();
+  await bo.unrouteAll();
+  // they fix their name and try again
+  await bo.getByLabel('Your name').first().fill('Bo B');
+  await bo.getByRole('button', { name: 'Join the group' }).click();
+  await expect(bo.getByText("You're in, Bo B")).toBeVisible();
+  await expect(bo.locator('.people li')).toHaveText(['Ada', 'Bo B']);
+  await expect(bo.locator('.code')).toBeVisible();
+});

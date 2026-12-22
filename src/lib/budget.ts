@@ -4,9 +4,10 @@ export const CURRENCIES = [
   'ZAR', 'NGN', 'GHS', 'KES', 'EGP', 'AED', 'SAR', 'INR', 'PKR', 'PHP', 'SGD', 'MYR', 'HKD', 'JPY', 'CNY',
 ] as const;
 
+/** Shows the code, not the symbol: $ and ¥ each stand for several currencies. */
 export function formatBudget(amount: number, currency: string, locale?: string): string {
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(amount);
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'code', maximumFractionDigits: 0 }).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }

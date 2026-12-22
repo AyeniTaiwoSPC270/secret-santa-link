@@ -8,8 +8,9 @@ test('the currency list matches the database', () => {
   expect(list).toEqual([...CURRENCIES]);
 });
 test('shows whole amounts with the currency', () => {
-  expect(formatBudget(25, 'USD', 'en-US')).toBe('$25');
-  expect(formatBudget(3000, 'JPY', 'en-US')).toBe('¥3,000');
+  // the code, not the symbol: $ and ¥ each mean several currencies
+  expect(formatBudget(25, 'USD', 'en-US')).toBe('USD\u00a025');
+  expect(formatBudget(3000, 'JPY', 'en-US')).toBe('JPY\u00a03,000');
   expect(formatBudget(5, 'XXX1', 'en-US')).toBe('5 XXX1');
 });
 test('guesses a currency from the language region and falls back to USD', () => {

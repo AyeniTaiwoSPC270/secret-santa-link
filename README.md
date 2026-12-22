@@ -25,8 +25,9 @@ If someone drops out after the draw, start a new group. A draw can't be changed.
 What this can't protect against:
 
 - Whoever runs the database (you, if you host it yourself) has full access to it and could read the matches there.
+- With exactly 3 people, your own match tells you the whole draw, because there are only two ways it can go. With 4 or more it doesn't.
 - Someone holding your unlocked phone can open your gift.
-- Anyone in the group can block one person's recovery code for an hour by entering five wrong ones. It locks out guessing, and it doesn't affect devices that are already in.
+- Anyone with the join link can block one person's recovery code for an hour at a time by entering five wrong ones. The lock stops guessing, and it doesn't affect devices that are already in.
 
 ## Run it yourself
 

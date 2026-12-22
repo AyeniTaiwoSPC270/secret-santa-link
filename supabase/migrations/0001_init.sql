@@ -95,8 +95,8 @@ end $$;
 create or replace function visible_text(p text) returns text language sql immutable
 set search_path = public, extensions, pg_temp as $$
   select btrim(regexp_replace(
-    regexp_replace(normalize(coalesce(p, ''), NFKC),
-      '[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0]', '', 'g'),
+    normalize(regexp_replace(normalize(coalesce(p, ''), NFKC),
+      '[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U0001d173-\U0001d17a\U000e0000-\U000e0fff]', '', 'g'), NFKC),
     '[\s\u0001-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g'))
 $$;
 
@@ -140,21 +140,17 @@ begin
   return g;
 end $$;
 
--- The caller holds the group lock. Returns the two secrets once; only hashes are kept.
-create or replace function add_member(p_group uuid, p_name text, p_wishlist text, p_organizer boolean) returns json language plpgsql
+-- The caller holds the group lock. Only hashes of the two secrets are kept.
+create or replace function add_member(p_group uuid, p_name text, p_wishlist text, p_organizer boolean, p_token text, p_code text) returns void language plpgsql
 security definer set search_path = public, extensions, pg_temp as $$
-declare
-  v_key text := lower(visible_text(p_name));
-  v_token text := encode(gen_random_bytes(32), 'hex');
-  v_code text := random_text('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8);
+declare v_key text := lower(visible_text(p_name));
 begin
   -- checked by hand: a unique-violation error would write the name to the database log
   if exists (select 1 from members where group_id = p_group and name_key = v_key) then
     raise exception 'Someone with that name is already in. Add an initial, or use your recovery code if that''s you.';
   end if;
   insert into members (group_id, name, name_key, is_organizer, wishlist, token_hashes, recovery_hash, joined_at)
-    values (p_group, p_name, v_key, p_organizer, p_wishlist, array[sha256_hex(v_token)], crypt(v_code, gen_salt('bf', 8)), current_ts());
-  return json_build_object('member_token', v_token, 'recovery_code', v_code);
+    values (p_group, p_name, v_key, p_organizer, p_wishlist, array[sha256_hex(p_token)], crypt(p_code, gen_salt('bf', 8)), current_ts());
 end $$;
 
 -- Deletes groups past their date, members and assignments with them. Skips rows in use.
@@ -175,7 +171,9 @@ returns json language plpgsql
 security definer set search_path = public, extensions, pg_temp as $$
 declare
   v_today date := (current_ts() at time zone 'UTC')::date;
-  v_slug text; v_token text := encode(gen_random_bytes(32), 'hex'); v_id uuid; v_member json;
+  v_slug text; v_token text := encode(gen_random_bytes(32), 'hex'); v_id uuid;
+  v_member text := encode(gen_random_bytes(32), 'hex');
+  v_code text := random_text('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8);
 begin
   p_name := clean_text(p_name, 60, 'group name');
   p_organizer_name := clean_text(p_organizer_name, 30, 'name');
@@ -206,10 +204,9 @@ begin
     values (v_slug, p_name, p_budget_amount, p_budget_currency, p_gift_date, sha256_hex(v_token), current_ts(),
       case when p_gift_date is null then current_ts() + interval '60 days' else (p_gift_date + 31)::timestamp at time zone 'UTC' end)
     returning id into v_id;
-  v_member := add_member(v_id, p_organizer_name, p_wishlist, true);
+  perform add_member(v_id, p_organizer_name, p_wishlist, true, v_member, v_code);
   perform purge_expired();
-  return json_build_object('slug', v_slug, 'organizer_token', v_token,
-    'member_token', v_member->>'member_token', 'recovery_code', v_member->>'recovery_code');
+  return json_build_object('slug', v_slug, 'organizer_token', v_token, 'member_token', v_member, 'recovery_code', v_code);
 end $$;
 
 -- What anyone with the join link can see. Never a wishlist, never a match.
@@ -234,20 +231,27 @@ begin
       from members m where m.group_id = g.id));
 end $$;
 
-create or replace function join_group(p_slug text, p_name text, p_wishlist text) returns json language plpgsql
+-- The browser makes the two secrets and keeps them before it asks. If the answer gets lost, asking
+-- again with the same token replaces the first try instead of leaving a second person in the draw.
+create or replace function join_group(p_slug text, p_name text, p_wishlist text, p_member_token text, p_recovery_code text) returns void language plpgsql
 security definer set search_path = public, extensions, pg_temp as $$
 declare g groups := live_group(p_slug, true);
 begin
   if g.drawn_at is not null then raise exception 'Names have already been drawn, so this group is closed.'; end if;
+  if (p_member_token ~ '^[0-9a-f]{64}$' and p_recovery_code ~ '^[A-HJ-NP-Z2-9]{8}$') is not true then raise exception 'bad secret'; end if;
   p_name := clean_text(p_name, 30, 'name');
   p_wishlist := case when visible_text(p_wishlist) = '' then null else clean_text(p_wishlist, 140, 'wishlist') end;
+  if exists (select 1 from members where group_id = g.id and is_organizer and sha256_hex(p_member_token) = any (token_hashes)) then
+    raise exception 'not found';
+  end if;
+  delete from members where group_id = g.id and sha256_hex(p_member_token) = any (token_hashes); -- comes back if anything below fails
   if (select count(*) from members where group_id = g.id) >= 50 then
     raise exception 'This group is full. 50 people is the limit.';
   end if;
   if (select count(*) from members where group_id = g.id and not is_organizer and joined_at > current_ts() - interval '60 seconds') >= 10 then
     raise exception 'Too many people joining at once. Try again in a minute.';
   end if;
-  return add_member(g.id, p_name, p_wishlist, false);
+  perform add_member(g.id, p_name, p_wishlist, false, p_member_token, p_recovery_code);
 end $$;
 
 create or replace function remove_member(p_slug text, p_org_token text, p_member_id uuid) returns void language plpgsql
@@ -263,13 +267,18 @@ end $$;
 
 -- Shuffles everyone into one ring; each person gives to the next. One ring means nobody can
 -- draw themselves. gen_random_uuid() is cryptographically random. Returns nothing on purpose.
-create or replace function draw(p_slug text, p_org_token text) returns void language plpgsql
+-- p_expected is how many people the organizer was looking at: a draw can't be undone, so it
+-- must not include someone they haven't seen.
+create or replace function draw(p_slug text, p_org_token text, p_expected int) returns void language plpgsql
 security definer set search_path = public, extensions, pg_temp as $$
 declare g groups := owned_group(p_slug, p_org_token, true); -- the row lock makes a second draw wait, then fail below
+  v_count int;
 begin
   if g.drawn_at is not null then raise exception 'Names have already been drawn.'; end if;
-  if (select count(*) from members where group_id = g.id) < 3 then
-    raise exception 'You need at least 3 people to draw.';
+  select count(*) into v_count from members where group_id = g.id;
+  if v_count < 3 then raise exception 'You need at least 3 people to draw.'; end if;
+  if p_expected is distinct from v_count then
+    raise exception 'The group changed while you were looking. Check the list, then draw again.';
   end if;
   with ring as materialized (
     select id, row_number() over (order by gen_random_uuid()) as pos, count(*) over () as n
@@ -325,12 +334,12 @@ end $$;
 -- ---------- permissions ----------
 revoke execute on function current_ts(), sha256_hex(text), same_secret(text, text), random_text(text, int), visible_text(text),
   clean_text(text, int, text), live_group(text, boolean), owned_group(text, text, boolean),
-  add_member(uuid, text, text, boolean), purge_expired() from public, anon, authenticated;
+  add_member(uuid, text, text, boolean, text, text), purge_expired() from public, anon, authenticated;
 revoke execute on function create_group(text, text, text, int, text, date), get_group(text), get_group_owner(text, text),
-  join_group(text, text, text), remove_member(text, text, uuid), draw(text, text), reveal(text, text), recover(text, text, text)
+  join_group(text, text, text, text, text), remove_member(text, text, uuid), draw(text, text, int), reveal(text, text), recover(text, text, text)
   from public, anon, authenticated;
 grant execute on function create_group(text, text, text, int, text, date), get_group(text), get_group_owner(text, text),
-  join_group(text, text, text), remove_member(text, text, uuid), draw(text, text), reveal(text, text), recover(text, text, text)
+  join_group(text, text, text, text, text), remove_member(text, text, uuid), draw(text, text, int), reveal(text, text), recover(text, text, text)
   to anon;
 
 -- ---------- daily clean-up, where pg_cron exists (create_group also cleans up as it goes) ----------

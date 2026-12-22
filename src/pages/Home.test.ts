@@ -47,6 +47,19 @@ test('errors sit under their fields, focus goes to the first, and nothing is sen
   expect(screen.getByLabelText('Budget (optional)')).toBeInvalid();
   expect(createGroup).not.toHaveBeenCalled();
 });
+test('a half-typed date is an error, not a group without a date', async () => {
+  render(Home);
+  const date = screen.getByLabelText('Gift date (optional)');
+  Object.defineProperty(date, 'validity', { value: { badInput: true } });
+  await create();
+  expect(date).toHaveAccessibleDescription(/from the calendar/);
+  expect(createGroup).not.toHaveBeenCalled();
+});
+test('the one-time code comes before the link that leaves the page', async () => {
+  render(Home); await create();
+  const code = await screen.findByText('ABCD 2345');
+  expect(code.compareDocumentPosition(screen.getByRole('link', { name: 'Go to your organizer page' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
 test('a refused create shows the reason and lets you retry', async () => {
   (createGroup as any).mockRejectedValue(new Error('Lots of groups are being made right now. Try again in a minute.'));
   render(Home); await create();

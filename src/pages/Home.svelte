@@ -3,6 +3,7 @@
   import { createGroup } from '../lib/api';
   import { CURRENCIES, guessCurrency } from '../lib/budget';
   import { addMonths, toDateString } from '../lib/dates';
+  import { focusInvalid } from '../lib/focus';
   import { joinUrl, organizerUrl } from '../lib/router';
   import { JOIN_TEXT } from '../lib/share';
   import { saveSeat } from '../lib/tokens';
@@ -18,7 +19,8 @@
   let busy = $state(false);
   let made = $state<{ slug: string; organizerToken: string; recoveryCode: string } | null>(null);
   let form = $state<HTMLFormElement | null>(null);
-  let badNumber = false;
+  let budgetBox = $state<HTMLInputElement | null>(null);
+  let dateBox = $state<HTMLInputElement | null>(null);
   const today = toDateString(new Date());
   const latest = toDateString(addMonths(new Date(), LIMITS.monthsAhead));
 
@@ -26,14 +28,12 @@
     e.preventDefault();
     const checks = {
       name: validateGroupName(f.name), organizer: validateName(f.organizer), wishlist: validateWishlist(f.wishlist),
-      // a half-typed number reads as empty, but the browser knows
-      budget: validateBudget(badNumber ? 'x' : f.budget), date: validateGiftDate(f.date),
+      // a half-typed number or date reads as empty, but the browser knows
+      budget: validateBudget(budgetBox?.validity.badInput ? 'x' : f.budget), date: validateGiftDate(dateBox?.validity.badInput ? 'x' : f.date),
     };
     errors = Object.fromEntries(Object.entries(checks).flatMap(([k, r]) => (r.ok ? [] : [[k, r.error]])));
     if (Object.keys(errors).length) {
-      await tick();
-      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      return;
+      return focusInvalid(form);
     }
     busy = true;
     try {
@@ -61,13 +61,13 @@
     <CopyField id="join" label="Join link" value={joinUrl(made.slug)} />
     <ShareBar primary text={JOIN_TEXT} url={joinUrl(made.slug)} />
   </section>
+  <RecoveryCode code={made.recoveryCode} />
   <section class="notice notice--private stack-s">
     <h2>Your organizer link</h2>
     <p><strong>Save this one and keep it to yourself.</strong> You'll use it to draw names, and anyone with it can remove people and draw.</p>
     <CopyField id="own" label="Organizer link" value={organizerUrl(made.slug, made.organizerToken)} />
     <a class="link" href="#/o/{made.slug}/{made.organizerToken}">Go to your organizer page</a>
   </section>
-  <RecoveryCode code={made.recoveryCode} />
 {:else}
   <header class="stack">
     <h1>Secret Santa with <span class="mark">one link</span></h1>
@@ -86,14 +86,14 @@
     </Field>
     <div class="field-pair">
       <Field id="budget" label="Budget (optional)" error={errors.budget}>
-        {#snippet input(a)}<input {...a} type="number" inputmode="numeric" min="1" max={LIMITS.budget} step="1" bind:value={f.budget} oninput={(e) => (badNumber = e.currentTarget.validity.badInput)} />{/snippet}
+        {#snippet input(a)}<input {...a} type="number" inputmode="numeric" min="1" max={LIMITS.budget} step="1" bind:value={f.budget} bind:this={budgetBox} />{/snippet}
       </Field>
       <Field id="currency" label="Currency">
         {#snippet input(a)}<select {...a} bind:value={f.currency}>{#each CURRENCIES as c}<option>{c}</option>{/each}</select>{/snippet}
       </Field>
     </div>
     <Field id="date" label="Gift date (optional)" error={errors.date}>
-      {#snippet input(a)}<input {...a} type="date" min={today} max={latest} bind:value={f.date} />{/snippet}
+      {#snippet input(a)}<input {...a} type="date" min={today} max={latest} bind:value={f.date} bind:this={dateBox} />{/snippet}
     </Field>
     <button class="btn btn--primary" type="submit" disabled={busy}>Create the group</button>
     <Status error={errors.form} />

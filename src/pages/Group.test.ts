@@ -12,25 +12,28 @@ beforeEach(() => {
   for (const f of Object.values(mock)) f.mockReset();
   mock.getGroup.mockResolvedValue(g);
 });
+const pretty = (c: string) => `${c.slice(0, 4)} ${c.slice(4)}`;
 const show = () => render(Group, { slug: 'abc234' });
 
 test('a newcomer sees the group and can join, then gets the code once', async () => {
   const user = userEvent.setup();
-  mock.joinGroup.mockResolvedValue({ memberToken: 'tok', recoveryCode: 'ABCD2345' });
+  mock.joinGroup.mockResolvedValue(undefined);
   mock.reveal.mockResolvedValue({ me: 'Cy', drawn: false });
   show();
   expect(await screen.findByRole('heading', { level: 1, name: 'Office party' })).toBeInTheDocument();
-  expect(screen.getByText('$25')).toBeInTheDocument();
+  expect(screen.getByText(/USD\s25/)).toBeInTheDocument();
   expect(screen.getByText('Bo')).toBeInTheDocument();
   await user.type(screen.getAllByLabelText('Your name')[0], 'Cy');
   await user.type(screen.getByLabelText('Your wishlist (optional)'), 'Tea');
   mock.getGroup.mockResolvedValue({ ...g, members: ['Ada', 'Bo', 'Cy'] });
   await user.click(screen.getByRole('button', { name: 'Join the group' }));
-  expect(mock.joinGroup).toHaveBeenCalledWith('abc234', 'Cy', 'Tea');
-  expect(await screen.findByText('ABCD 2345')).toBeInTheDocument();
-  expect(getSeat('abc234')).toEqual({ member: 'tok' });
+  expect(mock.joinGroup).toHaveBeenCalledWith('abc234', 'Cy', 'Tea', expect.objectContaining({ token: expect.any(String) }));
+  const sent = mock.joinGroup.mock.calls[0][3], code = pretty(sent.code);
+  expect(await screen.findByText(code)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Save your recovery code' })).toHaveFocus();
+  expect(getSeat('abc234')).toEqual({ member: sent.token });
   await user.click(screen.getByRole('button', { name: "I've saved it" }));
-  expect(screen.queryByText('ABCD 2345')).toBeNull();
+  expect(screen.queryByText(code)).toBeNull();
   expect(screen.getByText(/You're in, Cy/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Join the group' })).toBeNull();
 });
@@ -41,7 +44,8 @@ test('a taken name is explained under the field', async () => {
   await user.type((await screen.findAllByLabelText('Your name'))[0], 'Bo');
   await user.click(screen.getByRole('button', { name: 'Join the group' }));
   expect(await screen.findByText(/Add an initial/)).toBeInTheDocument();
-  expect(getSeat('abc234')).toEqual({});
+  expect(screen.getAllByLabelText('Your name')[0]).toHaveFocus();
+  expect(getSeat('abc234').member).toBeUndefined();
 });
 test('the match stays hidden until the gift is opened', async () => {
   const user = userEvent.setup();
@@ -91,7 +95,49 @@ test('someone removed before the draw is told kindly and can rejoin', async () =
   show();
   expect(await screen.findByText(/not in this group any more/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Join the group' })).toBeInTheDocument();
-  expect(getSeat('abc234')).toEqual({});
+});
+test('someone removed who only looks after the draw is told too, every time', async () => {
+  saveSeat('abc234', { member: 'old' });
+  mock.getGroup.mockResolvedValue({ ...g, drawn: true }); mock.reveal.mockResolvedValue(null);
+  const { unmount } = show();
+  expect(await screen.findByText(/may have removed you before the draw/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Get back in' })).toBeInTheDocument();
+  unmount(); show();
+  expect(await screen.findByText(/may have removed you before the draw/)).toBeInTheDocument();
+});
+test('a join whose answer got lost is found again, with its code', async () => {
+  const user = userEvent.setup();
+  mock.reveal.mockResolvedValue(null);
+  mock.joinGroup.mockImplementation(async () => { mock.reveal.mockResolvedValue({ me: 'Bo', drawn: false }); throw new Error("Couldn't connect. Check your internet and try again."); });
+  show();
+  await user.type((await screen.findAllByLabelText('Your name'))[0], 'Bo');
+  await user.click(screen.getByRole('button', { name: 'Join the group' }));
+  expect(await screen.findByText(/You're in, Bo/)).toBeInTheDocument();
+  const { token, code } = mock.joinGroup.mock.calls[0][3];
+  expect(screen.getByText(pretty(code))).toBeInTheDocument();
+  expect(getSeat('abc234')).toEqual({ member: token });
+});
+test('retrying a join sends the same secrets, so it is the same person', async () => {
+  const user = userEvent.setup();
+  mock.joinGroup.mockRejectedValue(new Error("Couldn't connect. Check your internet and try again.")); mock.reveal.mockResolvedValue(null);
+  show();
+  await user.type((await screen.findAllByLabelText('Your name'))[0], 'Bo');
+  await user.click(screen.getByRole('button', { name: 'Join the group' }));
+  await screen.findByText(/Couldn't connect/);
+  await user.click(screen.getByRole('button', { name: 'Join the group' }));
+  await waitFor(() => expect(mock.joinGroup).toHaveBeenCalledTimes(2));
+  expect(mock.joinGroup.mock.calls[1][3]).toEqual(mock.joinGroup.mock.calls[0][3]);
+});
+test('a slow old answer does not undo a newer one', async () => {
+  saveSeat('abc234', { member: 'tok' });
+  let late!: (v: unknown) => void;
+  mock.getGroup.mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValue({ ...g, drawn: true });
+  mock.reveal.mockResolvedValueOnce({ me: 'Ada', drawn: false }).mockResolvedValue({ me: 'Ada', drawn: true, giftee: { name: 'Bo', wishlist: null } });
+  show();
+  document.dispatchEvent(new Event('visibilitychange'));
+  await screen.findByRole('button', { name: 'Open your gift' });
+  late(g); await new Promise((r) => setTimeout(r, 20));
+  expect(screen.getByRole('button', { name: 'Open your gift' })).toBeInTheDocument();
 });
 test('ended for people who were in it, not found for everyone else', async () => {
   mock.getGroup.mockResolvedValue(null); mock.reveal.mockResolvedValue(null);
@@ -114,17 +160,17 @@ test('a connection problem offers a retry and does not forget the seat', async (
 });
 test('coming back to the tab picks up the draw without losing an unsaved code', async () => {
   const user = userEvent.setup();
-  mock.joinGroup.mockResolvedValue({ memberToken: 'tok', recoveryCode: 'ABCD2345' });
+  mock.joinGroup.mockResolvedValue(undefined);
   mock.reveal.mockResolvedValue({ me: 'Cy', drawn: false });
   show();
   await user.type((await screen.findAllByLabelText('Your name'))[0], 'Cy');
   await user.click(screen.getByRole('button', { name: 'Join the group' }));
-  await screen.findByText('ABCD 2345');
+  const code = await screen.findByText(/^[A-Z2-9]{4} [A-Z2-9]{4}$/);
   mock.getGroup.mockResolvedValue({ ...g, drawn: true });
   mock.reveal.mockResolvedValue({ me: 'Cy', drawn: true, giftee: { name: 'Bo', wishlist: null } });
   document.dispatchEvent(new Event('visibilitychange'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open your gift' })).toBeInTheDocument());
-  expect(screen.getByText('ABCD 2345')).toBeInTheDocument();
+  expect(code).toBeInTheDocument();
 });
 test('the organizer finds their page from the join link on their own device only', async () => {
   saveSeat('abc234', { member: 'tok', organizer: 'org' });

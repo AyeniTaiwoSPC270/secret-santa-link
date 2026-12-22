@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { validateName, validateGroupName, validateWishlist, validateBudget, validateGiftDate, nameKey, codeKey, LIMITS } from './validate';
 
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : r.error);
@@ -9,20 +10,21 @@ describe('names', () => {
     expect(validateName('🎁'.repeat(LIMITS.name)).ok).toBe(true);
     expect(err(validateName('🎁'.repeat(LIMITS.name + 1)))).toBe('Keep your name to 30 characters.');
   });
-  it.each(['', '   ', '\u200b\u2060'])('rejects blank %j', (s) => expect(err(validateName(s))).toBe('Write your name.'));
+  it.each(['', '   ', '\u200b\u2060\u{e0061}', '\u0000', '\ud800'])('rejects blank %j', (s) => expect(err(validateName(s))).toBe('Write your name.'));
   it('keeps joined emoji whole but drops text-direction tricks', () => {
     expect(validateName('👩\u200d👧')).toEqual({ ok: true, value: '👩\u200d👧' });
     expect(validateName('\u202eAda')).toEqual({ ok: true, value: 'Ada' });
   });
+  it('drops characters the database would choke on and log', () => expect(validateName('A\u0000d\ud83ca')).toEqual({ ok: true, value: 'Ada' }));
   it('matches names the way the database does', () => {
     const key = nameKey('José Ruiz');
-    for (const n of ['josé ruiz', '  JOSÉ   ruiz ', 'Jose\u0301 Ruiz', 'Jo\u200bsé Ruiz', 'José\u00a0Ruiz', 'Ｊｏｓé Ruiz', '\u202eJosé Ruiz']) expect(nameKey(n)).toBe(key);
+    for (const n of ['josé ruiz', '  JOSÉ   ruiz ', 'Jose\u0301 Ruiz', 'Jo\u200bsé Ruiz', 'José\u00a0Ruiz', 'Ｊｏｓé Ruiz', '\u202eJosé Ruiz', 'Jose\u034f\u0301 Ruiz', 'José Ruiz\u{e0061}', 'José\ufff9 Ruiz']) expect(nameKey(n)).toBe(key);
     expect(nameKey('José R')).not.toBe(key);
   });
 });
 
 describe('links', () => {
-  it.each(['see https://x.y', 'www.shop', 'go to shop.com now', 'bit.ly/abc', 'SHOP.COM', 'shop\u200b.com', 'ｓｈｏｐ．ｃｏｍ', 'x.xyz'])('rejects %j', (s) => {
+  it.each(['see https://x.y', 'www.shop', 'go to shop.com now', 'bit.ly/abc', 'SHOP.COM', 'shop\u200b.com', 'shop\u{e0061}.com', 'ｓｈｏｐ．ｃｏｍ', 'x.xyz'])('rejects %j', (s) => {
     expect(err(validateWishlist(s))).toBe('Write your wishlist without a link.');
     expect(err(validateName(s))).toBe('Write your name without a link.');
     expect(err(validateGroupName(s))).toBe('Write your group name without a link.');
@@ -46,6 +48,13 @@ describe('wishlist, budget and date', () => {
     expect(err(validateGiftDate('2028-06-23', today))).toBe('Choose a gift date within 18 months.');
     expect(err(validateGiftDate('soon', today))).toBe('Choose a gift date from the calendar.');
   });
+});
+
+it('the invisible-character list is the same in the database', () => {
+  const codes = (s: string) => s.replace(/\\u\{([0-9a-f]+)\}|\\U([0-9a-f]{8})|\\u([0-9a-f]{4})/gi, (_, a, b, c) => (a ?? b ?? c).replace(/^0+/, '') + ' ');
+  const ts = readFileSync('src/lib/validate.ts', 'utf8').match(/INVISIBLE = \/\[([^\]]+)\]/)![1];
+  const sql = readFileSync('supabase/migrations/0001_init.sql', 'utf8').match(/'\[(\\u00ad[^\]]+)\]'/)![1];
+  expect(codes(ts)).toBe(codes(sql));
 });
 
 it('recovery codes ignore case, spaces and dashes', () => expect(codeKey(' ab3d - 9xyz')).toBe('AB3D9XYZ'));

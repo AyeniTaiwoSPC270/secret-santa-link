@@ -1,5 +1,5 @@
 import { test, expect, vi, afterEach } from 'vitest';
-import { getSeat, saveSeat, clearSeat, storageWorks } from './tokens';
+import { getSeat, saveSeat, clearSeat, pendingJoin, settleJoin, storageWorks } from './tokens';
 
 afterEach(() => vi.restoreAllMocks());
 test('keeps one seat per group', () => {
@@ -15,6 +15,15 @@ test('saving merges, clearing the member keeps the organizer link', () => {
   expect(getSeat('g')).toEqual({ organizer: 'o' });
   clearSeat('g');
   expect(getSeat('g')).toEqual({});
+});
+test('a join in progress survives until it is settled', () => {
+  const a = pendingJoin('g');
+  expect(a.token).toMatch(/^[0-9a-f]{64}$/); expect(a.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+  expect(pendingJoin('g')).toEqual(a);
+  expect(pendingJoin('h').token).not.toBe(a.token);
+  settleJoin('g', a);
+  expect(getSeat('g')).toEqual({ member: a.token });
+  localStorage.setItem('secret-santa:g', '{"pending":{"token":"x"}}'); expect(getSeat('g')).toEqual({});
 });
 test('junk in storage reads as no seat', () => {
   localStorage.setItem('secret-santa:g', '{oops'); expect(getSeat('g')).toEqual({});

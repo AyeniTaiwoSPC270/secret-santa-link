@@ -1,3 +1,4 @@
+import type { Join } from './tokens';
 import { codeKey, validateBudget, validateGiftDate, validateGroupName, validateName, validateWishlist, type Result } from './validate';
 
 type View = { name: string; budget_amount: number | null; budget_currency: string | null; gift_date: string | null; drawn: boolean };
@@ -44,7 +45,7 @@ const GENERIC = 'Something went wrong. Try again.';
 const OFFLINE = "Couldn't connect. Check your internet and try again.";
 const NOT_FOUND = 'not found';
 // Only messages written for people get through; anything else could be a database detail.
-const SAFE = /^(Write your|Keep your|Choose a |Someone with that name is already in|This group is full|Too many people joining|Too many tries|Lots of groups are being made|Names have already been drawn|You need at least 3 people|The organizer can't be removed|That name and code don't match)/;
+const SAFE = /^(Write your|Keep your|Choose a |Someone with that name is already in|This group is full|Too many people joining|Too many tries|Lots of groups are being made|Names have already been drawn|The group changed while you were looking|You need at least 3 people|The organizer can't be removed|That name and code don't match)/;
 export const isSafe = (message: string): boolean => SAFE.test(message);
 
 export class NotFound extends Error {}
@@ -85,17 +86,16 @@ export const getGroupOwner = (slug: string, token: string): Promise<OwnerGroup |
 /** Null when this device's place is gone: removed by the organizer, or the group has ended. */
 export const reveal = (slug: string, token: string): Promise<Reveal | null> => orNull(call('reveal', { p_slug: slug, p_member_token: token }));
 
-export async function joinGroup(slug: string, name: string, wishlist: string): Promise<{ memberToken: string; recoveryCode: string }> {
-  const d = await call('join_group', { p_slug: slug, p_name: must(validateName(name)), p_wishlist: must(validateWishlist(wishlist)) });
-  return { memberToken: d.member_token, recoveryCode: d.recovery_code };
+export async function joinGroup(slug: string, name: string, wishlist: string, secrets: Join): Promise<void> {
+  await call('join_group', { p_slug: slug, p_name: must(validateName(name)), p_wishlist: must(validateWishlist(wishlist)), p_member_token: secrets.token, p_recovery_code: secrets.code });
 }
 
 export async function removeMember(slug: string, token: string, memberId: string): Promise<void> {
   await call('remove_member', { p_slug: slug, p_org_token: token, p_member_id: memberId });
 }
 
-export async function draw(slug: string, token: string): Promise<void> {
-  await call('draw', { p_slug: slug, p_org_token: token });
+export async function draw(slug: string, token: string, expected: number): Promise<void> {
+  await call('draw', { p_slug: slug, p_org_token: token, p_expected: expected });
 }
 
 export async function recover(slug: string, name: string, code: string): Promise<{ memberToken: string; name: string }> {

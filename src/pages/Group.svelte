@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getGroup, reveal, type Group, type Reveal } from '../lib/api';
-  import { getSeat, clearSeat } from '../lib/tokens';
+  import { getSeat, settleJoin } from '../lib/tokens';
   import Gone from '../components/Gone.svelte';
   import Facts from '../components/Facts.svelte';
   import JoinForm from '../components/JoinForm.svelte';
@@ -17,19 +17,25 @@
   let code = $state('');
   let problem = $state('');
   let organizer = $state('');
+  let latest = 0;
 
   async function load(quiet = false) {
-    const seat = getSeat(slug);
-    organizer = seat.organizer ?? '';
+    const mine = ++latest; // answers can arrive out of order; only the newest counts
+    const { member, organizer: org, pending } = getSeat(slug);
+    organizer = org ?? '';
+    const token = member ?? pending?.token;
     try {
-      const [g, r] = await Promise.all([getGroup(slug), seat.member ? reveal(slug, seat.member) : null]);
-      if (getSeat(slug).member !== seat.member) return; // joined or recovered meanwhile; that load is newer
+      const [g, r] = await Promise.all([getGroup(slug), token ? reveal(slug, token) : null]);
+      if (mine !== latest) return;
       problem = '';
-      if (!g) { view = seat.member || seat.organizer ? 'ended' : 'missing'; return; }
-      if (seat.member && !r) { removed = true; code = ''; clearSeat(slug, 'member'); }
-      else if (r) removed = false;
+      if (!g) { view = member || org ? 'ended' : 'missing'; return; }
+      // the join went through but its answer never arrived
+      if (r && !member && pending) { settleJoin(slug, pending); code = pending.code; }
+      removed = !!member && !r;
+      if (removed) code = '';
       group = g; me = r; view = 'ready';
     } catch (e) {
+      if (mine !== latest) return;
       problem = (e as Error).message;
       if (!quiet) view = 'error';
     }
@@ -62,7 +68,7 @@
     </header>
   {/if}
 
-  {#if code}<RecoveryCode {code} onsaved={() => (code = '')} />{/if}
+  {#if code}<RecoveryCode {code} focus onsaved={() => (code = '')} />{/if}
 
   {#if !me?.giftee}
     {#if me}
@@ -73,7 +79,11 @@
     {:else if drawn}
       <section class="stack">
         <h2>The draw is done</h2>
-        <p>Joined already? Enter your name and recovery code to see your match on this device.</p>
+        {#if removed}
+          <div class="notice" role="status"><p><strong>This browser has lost its place in the group.</strong> The organizer may have removed you before the draw. Ask them. If you were in the draw, your recovery code will get you back in.</p></div>
+        {:else}
+          <p>Joined already? Enter your name and recovery code to see your match on this device.</p>
+        {/if}
         <RecoverForm {slug} primary onback={load} />
         <p class="muted">Not in the group? It closed when names were drawn, so the organizer would need to start a new one.</p>
       </section>
