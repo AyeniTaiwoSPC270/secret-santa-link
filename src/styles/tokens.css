@@ -1,0 +1,58 @@
+/* Resolution Pact design tokens. Vermilion is the action colour, sun-yellow the highlight, warm neutrals, no violet. */
+:root {
+  /* ink and grounds (contrast checked: ink/paper 15.8, ink-2/paper 8.9) */
+  --ink: #1c1814;
+  --ink-2: #4a4238;
+  --paper: #f7f2e8;
+  --surface: #fffdf8;
+  --inverse: #17130f;
+  --inverse-ink: #f7f2e8;
+  --line: color-mix(in oklab, var(--ink) 14%, transparent);
+  --field-line: color-mix(in oklab, var(--ink) 36%, var(--paper));
+
+  /* the only accent: action, links, focus (white on action 5.2, action on paper 4.8) */
+  --action: #c8340f;
+  --action-press: #a82a0a;
+  --action-on-dark: #ff7a4d; /* 7.2 on --inverse, used on the share card */
+
+  /* second colour: highlights, stamps, wins. Never carries meaning alone. (ink on sun 11.6, ink on sun-press 9.6) */
+  --sun: #ffc934;
+  --sun-press: #f2b100;
+
+  /* sticker language: chunky outline and a hard offset shadow */
+  --border-chunk: 2.5px solid var(--ink);
+  --shadow-hard: 4px 4px 0 var(--ink);
+  --shadow-hard-sm: 2px 2px 0 var(--ink);
+
+  /* spacing scale */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px;
+  --s-6: 32px; --s-7: 48px; --s-8: 64px; --s-9: 96px; --s-10: 128px;
+  --measure: 64ch;
+  --gut: 24px;
+  --container: 640px; /* mobile-first: one centred column */
+
+  /* radius (soft) */
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-btn: 12px;
+
+  /* type */
+  --font-display: "Anybody", system-ui, sans-serif;
+  --font-ui: "Figtree", system-ui, sans-serif;
+  --fs-body: 16px;
+  --fs-lead: 18px;
+  --fs-label: 13px;
+  --fs-h1: clamp(2.5rem, 1.6rem + 4.2vw, 4.5rem); /* 40px phone, 72px max */
+  --fs-h2: clamp(1.75rem, 1.4rem + 1.4vw, 2.5rem); /* 28 to 40 */
+  --fs-h3: 1.25rem;
+
+  /* motion */
+  --t-fast: 120ms;
+  --t-base: 220ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+@media (min-width: 900px) {
+  :root { --gut: 48px; --container: 720px; --fs-body: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-base: 0ms; }
+}
